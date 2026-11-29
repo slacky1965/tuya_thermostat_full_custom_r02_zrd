@@ -14,6 +14,9 @@
 - Плата
 	- Смотри в разделе [Железо](#1-железо)
 	
+> [!WARNING]
+> Внимание!!! Если слаботочная плата хоть немного отличается от той, что на фото, обновлять ничего не нужно. Есть большая вероятность получить кирпич.
+	
 ## Содержание
 
 - [1. Железо](#1-железо)
@@ -133,7 +136,7 @@ $ make bootloader clean all
 > [!WARNING]
 > Внимание!!! При отсоединенной слаботочной плате нельзя подавать питание на силовую часть термостата!!!
 
-Нужно сдвинуть в сторону экран, отсоединить разъем и открутив 4 небольших самореза достать слаботочную плату. На ней нужно найти место с нераспаянным разъемом **J1**. Далее подключаем к **USB-UART** адаптеру согласно надписям на фото ниже - контакт **RX** на плате нужно подключать к **RX** адаптера, контакт **TX** на плате - к **TX** адаптера. Также подключаем **GND**, а вот **3v3** пока не подключаем.
+Нужно сдвинуть в сторону экран, отсоединить разъем и открутив 4 небольших самореза достать слаботочную плату. На ней нужно найти место с нераспаянным разъемом **J1**. Далее подключаем к **USB-UART** адаптеру согласно надписям на фото ниже - контакт **RX** на плате нужно подключать к **RX** адаптера, контакт **TX** на плате - к **TX** адаптера. Также подключаем **VCC** -> **+3.3** вольта, а вот **GND** пока не подключаем.
 
 <div align="center">
 <img src="../doc/images/board_uart.jpg" alt="Подключение USB-UART к разъему J1"/>
@@ -147,32 +150,78 @@ $ make bootloader clean all
 <p align="center"><em>Параметр <b>CA51F2_PORT</b> в <b>makefile</b></em></p>
 </div>
 
-Далее заходим в **Git Bash**, переходим в директорию проекта. И даем такую команду.
+Далее заходим в **Git Bash**, переходим в директорию проекта. И даем команду для сохранения оригинального дампа всей флеш.
 
 ```text
-$ make flash-cachip
+$ make flash-orig-read-cachip
 ```
 
 > [!NOTE]
 > Запускается небольшая программа на **python**'е, которая и прошивает **CA51F253L3**. Программа немного модифицирована под себя. Оригинал - [https://github.com/MrdUkk/cachip-ispuartflasher](https://github.com/MrdUkk/cachip-ispuartflasher)
 
-Тут есть два варианта.
+У нас есть 15 секунд, чтобы соединить **GND** от **USB-UART** адаптера с экраном термостата. Должны получить примерно вот такой вывод в консоле.
 
-1. Чип прошьется.
-2. Программа напишет, что она ожидает 15 секунд для сброса (**reset**) или подачи питания и будет выводить счетчик секунд.
+<details>
+<summary>Пример вывода команды <b>make flash-orig-read-cachip</b></summary>
 
-Если у нас второй вариант, то в эти 15 секунд мы подаем питание **3v3** (мы же помним, что его не подавали). В конце концов должно получиться следующее.
+```text
+make -C CA51F253L3 PORT=COM4 flash-orig-read-cachip
+py ./tools/cachip-isp-serial_new.py COM4 download firmware_CA51F2_orig.bin
+using embedded phase1 bootloader (642 bytes)
+opening serial port COM4
+trying ISP-mode activation, waiting up to 15 seconds (if power is already applied, pulse RESET pin 2 low->high !)
+still waiting for the MCU (1s of 15s) - apply power or pulse RESET now
+still waiting for the MCU (2s of 15s) - apply power or pulse RESET now
+still waiting for the MCU (3s of 15s) - apply power or pulse RESET now
+MCU accepted connection
+sending some magic cmd
+got mcu success response
+switching port speed
+sending next magic cmd
+got mcu response, asserting values
+valid
+sending our bootloader
+got mcu success response
+got mcu success response
+got mcu success response
+got mcu success response
+got mcu success response
+got mcu success response
+reading hidden 0x2B area to identify the chip
+chip identified: CA51F253L3, flash size 32768 bytes
+requesting access to flash with designated chipID
+got mcu success response
+requesting onchip flash memory read with size 32768 to firmware_CA51F2_orig.bin
+downloaded 32768/32768 bytes (100%)
+download done: 32768 bytes saved to firmware_CA51F2_orig.bin
+sending session end cmd
+got mcu success response
+end, remove power from MCU
+```
+
+</details>
+
+Оригинальный дамп сохранится в каталоге **`./CA51F253L3`**
+
+После того, как сохранили дамп флеш, отсоединяем опять **GND**. Делее даем такую команду.
+
+```text
+$ make flash-cachip
+```
+
+И снова соединяем **GND**. Должны получить следующее в консоле.
 
 <details>
 <summary>Пример вывода команды <b>make flash-cachip</b></summary>
 
 ```text
-$ make flash-cachip
 make -C CA51F253L3 PORT=COM4 flash-cachip
-py ./tools/cachip-isp-serial_new.py COM4 upload ../bin/osrctherm_r02_v1.01_CA51F253L3.bin
+py ./tools/cachip-isp-serial_new.py COM4 upload ../bin/osrctherm_r02_v1.05_CA51F253L3.bin
 using embedded phase1 bootloader (642 bytes)
 opening serial port COM4
 trying ISP-mode activation, waiting up to 15 seconds (if power is already applied, pulse RESET pin 2 low->high !)
+still waiting for the MCU (1s of 15s) - apply power or pulse RESET now
+still waiting for the MCU (2s of 15s) - apply power or pulse RESET now
 MCU accepted connection
 sending some magic cmd
 got mcu success response
@@ -193,11 +242,11 @@ requesting verify chipID for next phases
 got mcu success response
 requesting access to flash with designated chipID
 got mcu success response
-requesting onchip flash memory partial 229 sectors erase
+requesting onchip flash memory partial 250 sectors erase
 got mcu success response
-uploading from ../bin/osrctherm_r02_v1.01_CA51F253L3.bin to onchip memory
-written 29206/29206 bytes (100%)
-upload done: 29206 bytes written to onchip flash
+uploading from ../bin/osrctherm_r02_v1.05_CA51F253L3.bin to onchip memory
+written 31966/31966 bytes (100%)
+upload done: 31966 bytes written to onchip flash
 sending session end cmd
 got mcu success response
 end, remove power from MCU
@@ -206,3 +255,6 @@ end, remove power from MCU
 </details>
 
 Все. На этом можно термостат собирать обратно.
+
+> [!NOTE]
+> Если по какой-то причине у вас в системе не оказалось утилиты **make**, не страшно, главное чтобы был **Python**. В корне проекта лежат два файла. **cachip_full_flash_read.cmd** - считывает полный дамп флеш в файл. **cachip_flash_custom_version.cmd** - заливает новую прошивку во флеш **CA51F253L3**. Нужно только отредактировать номер COM-порта.
