@@ -28,6 +28,8 @@ uint8_t App_Link_SendWsHumid(uint16_t v);
 uint8_t App_Link_SendSchedule(uint8_t day);
 /* CA51F2 firmware version from its Info payload (0 until the first Info RSP).  */
 uint16_t App_Link_Ca51f2Ver(void);
+/* CA51F2 model name from its Info payload ("" until the first Info RSP).      */
+const char *App_Link_Ca51f2Model(void);
 /* 1 once the CA51F2 has answered our Info request.                            */
 uint8_t App_Link_Ca51f2Alive(void);
 /* Ask the CA51F2 to start the OTA data phase (bin_size u32 BE + ver u16 BE).   */

@@ -73,6 +73,8 @@
  *
  */
 #define	ZCL_SCENE_TABLE_NUM						8
+/* maximum number for zcl alarm table */
+#define ZCL_ALARM_TABLE_NUM						12
 
 /**
  *  @brief  APS: MAX number of groups size in the group table

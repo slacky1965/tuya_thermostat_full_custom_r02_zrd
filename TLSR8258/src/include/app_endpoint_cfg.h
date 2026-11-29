@@ -151,6 +151,9 @@ extern zcl_sceneAttr_t g_zcl_scene1Attrs;
 extern zcl_thermostatAttr_t g_zcl_thermostatAttrs;
 extern zcl_levelAttr_t g_zcl_levelAttrs;
 extern zcl_humidityAttr_t g_zcl_humidityAttrs;
+
+/* Replace Basic.modelId with the CA51F2 model name from the link handshake.   */
+uint8_t App_Ep_SetModelId(const char *model);
 /*
  *
  * Save and restore settings

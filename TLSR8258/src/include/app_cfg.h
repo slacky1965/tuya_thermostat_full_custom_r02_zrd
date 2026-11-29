@@ -210,6 +210,8 @@ extern "C" {
 #endif
 #define ZCL_TEMPERATURE_MEASUREMENT_SUPPORT         ON
 #define ZCL_HUMIDITY_MEASUREMENT_SUPPORT            ON
+#define ZCL_ALARMS_SUPPORT                          ON
+#define ZCL_ATTR_ALARM_COUNT_ENABLE                 1
 
 
 

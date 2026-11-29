@@ -1,7 +1,9 @@
 #include "app_main.h"
 #include "app_ota.h"
+#include "app_fault.h"
 
 static bool boot_announce_sent = false;
+static bool model_applied = false;     /* Basic.modelId taken from the CA51F2 */
 
 app_ctx_t g_appCtx = {
         .bdbFBTimerEvt = NULL,
@@ -133,6 +135,7 @@ void user_app_init(void)
     /* Link transport + protocol (CA51F2 <-> ZT3L). */
     App_Uart_Init(App_Link_OnFrame);
     App_Link_Init();
+    App_Fault_Init();
 }
 
 void app_task(void) {
@@ -140,11 +143,32 @@ void app_task(void) {
     App_Uart_Poll();               /* decode any pending link frames     */
     App_Link_Poll();               /* boot handshake / net-status report */
     App_Ota_Poll();                /* CA51F2 OTA transfer, if active     */
+    App_Fault_Tick();              /* alarm table + snapshot schedule    */
 
     if (!boot_announce_sent && zb_isDeviceJoinedNwk()) {
         zb_zdoSendDevAnnance();
         boot_announce_sent = true;
         APP_DEBUG(DEBUG_ZB_CB_EN, "Sent announcement\r\n");
+    }
+
+    /* Basic.modelId follows the CA51F2 model name: when the handshake        */
+    /* delivers it (or it changes after a reconnect), rewrite the attribute   */
+    /* and re-announce so the coordinator re-reads the Basic cluster.         */
+    if (App_Link_Ca51f2Alive()) {
+        if (!model_applied) {
+            const char *model = App_Link_Ca51f2Model();
+
+            if (model[0]) {
+                if (App_Ep_SetModelId(model)) {
+                    boot_announce_sent = false;
+                    APP_DEBUG(DEBUG_ZB_CB_EN, "Basic model: %s\r\n", model);
+                }
+                model_applied = true;
+            }
+        }
+    }
+    else {
+        model_applied = false;     /* peer gone: wait for a new handshake */
     }
 
     if(bdb_isIdle()) {
