@@ -173,5 +173,6 @@ void Led_Temp(int value_c100);                                            /* dra
 void Led_MenuValue(int16_t value_c100);                                   /* menu value without unit, hundreds, or flush               */
 void Led_Temp_Blank(void);                                                /* blank the temperature digits (keeps '.5' / degree C)      */
 void Led_TempErr(void);                                                   /* draw "Er" in the big digits (sensor error)                */
+void Led_ErrorCode(uint8_t err_code);                                     /* "E" + digit in the big digits (clears unit / .5)          */
 
 #endif

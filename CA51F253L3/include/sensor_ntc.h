@@ -27,9 +27,17 @@
                                       /* exactly two; keep in sync)              */
 #define TEMP_TIMEOUT    0x0BB8        /* ADC poll timeout (like factory)         */
 
-#define TEMP_ERR       0x7FFF        /* sentinel: code outside the table */
+#define TEMP_ERR       0x7FFF        /* sentinel: no valid temperature */
+
+typedef enum {
+	TEMP_ST_OK = 0,
+	TEMP_ST_TIMEOUT,
+	TEMP_ST_SHORT,
+	TEMP_ST_OPEN
+} temp_status_t;
 
 void     Temp_Init(void);               /* P44F=HIGH_Z (J2-5 option line), ADC config */
+temp_status_t Temp_ReadC100Status(uint8_t sensor, int16_t xdata *value_c100);
 uint8_t Temp_ReadC100Checked(uint8_t sensor, int16_t xdata *value_c100);
 int16_t  Temp_ReadC100(uint8_t sensor); /* 0.01 deg C (ZCL int16s), or TEMP_ERR       */
 

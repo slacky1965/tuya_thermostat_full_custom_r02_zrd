@@ -7,6 +7,7 @@
 #include "include/debug.h"
 #include "include/link_proto.h"
 #include "include/led.h"
+#include "include/fault.h"
 #include "include/modes.h"
 #include "include/relay.h"
 #include "include/rtc.h"
@@ -100,23 +101,36 @@ static uint16_t xdata er_alt_deadline;  /* tick10ms time of the next flip      *
 static bit er_alt_run;                  /* 1 = the machine is cycling          */
 static bit er_alt_lit;                  /* 1 = the current phase shows "Er"    */
 
-/* 1 = the AL pair is half-dead and no fresh WS owns the digits: the pair      */
-/* verdict is "Er" but exactly one probe keeps an accepted value.              */
+/* 1 = the display should alternate temperature and an error code:
+   - AL pair half-dead and no fresh WS owns the digits: the pair verdict is
+     "Er" but exactly one probe keeps an accepted value;
+   - E0 (system/unknown error) is active and the selected temperature is
+     valid: E0 is not tied to a probe, so it blinks over the temperature. */
 static uint8_t Temp_ErAltCondition(void) {
 	const temp_sample_t xdata *in;
 	const temp_sample_t xdata *ext;
+	const temp_sample_t xdata *sample;
 
-	if(temp_src != SENSOR_SRC_ALL || Link_WsFresh()) return 0;
+	if(Link_WsFresh()) return 0;
+
+	if(Fault_DisplayCodeFor((uint8_t)temp_src) == 0) {
+		sample = Temp_DisplaySample();
+		return (uint8_t)(sample && sample->accepted_valid);
+	}
+
+	if(temp_src != SENSOR_SRC_ALL) return 0;
 	in  = Temp_Pipeline_Get(TEMP_INTERNAL);
 	ext = Temp_Pipeline_Get(TEMP_EXTERNAL);
-	if(in->accepted_valid && ext->accepted_valid) return 0;
-	return (uint8_t)(in->accepted_valid || ext->accepted_valid);
+	/* Only an EXTERNAL probe failure is announced in AL: the display falls
+	   back to the internal temperature and alternates it with the external
+	   E-code. A dead INTERNAL probe is network-only. */
+	return (uint8_t)(!ext->accepted_valid && in->accepted_valid);
 }
 
 void Temp_Draw(const temp_sample_t xdata *sample) {
 	const temp_sample_t xdata *in;
 	const temp_sample_t xdata *ext;
-	uint8_t ok;
+	uint8_t err_code;
 
 	/* WS override: while the wireless sensor is fresh it drives the relay, so  */
 	/* it owns the big digits too. Its value was validated on arrival and the   */
@@ -126,27 +140,70 @@ void Temp_Draw(const temp_sample_t xdata *sample) {
 		Led_Temp(Link_WsTemp());
 		return;
 	}
-	ok = sample->accepted_valid;
+
+	err_code = Fault_DisplayCodeFor((uint8_t)temp_src);
+
 	if(temp_src == SENSOR_SRC_ALL) {
 		in  = Temp_Pipeline_Get(TEMP_INTERNAL);
 		ext = Temp_Pipeline_Get(TEMP_EXTERNAL);
-		ok = (uint8_t)(ok && in->accepted_valid && ext->accepted_valid);
-		if(!ok) {
-			/* half-dead pair: while the alternation machine runs the        */
-			/* temperature phase shows the survivor's value; an idle/frozen  */
-			/* machine (power OFF, a mode or an adjust window owns the       */
-			/* screen, or the pair went fully dead) keeps the plain "Er".    */
+
+		if(in->accepted_valid && ext->accepted_valid) {
+			if(err_code != 0xFF) {
+				if(err_code == 0 && er_alt_run && !er_alt_lit) {
+					Led_Temp(sample->accepted_c100);
+				}
+				else {
+					Led_ErrorCode(err_code);
+				}
+			}
+			else {
+				Led_Temp(sample->accepted_c100);
+			}
+			return;
+		}
+
+		if(ext->accepted_valid && !in->accepted_valid) {
+			/* Internal probe failed: AL keeps the external temperature on    */
+			/* screen; the internal E-code is network-only.                   */
+			Led_Temp(ext->accepted_c100);
+			return;
+		}
+
+		if(in->accepted_valid || ext->accepted_valid) {
+			/* External probe failed: alternate the internal temperature and  */
+			/* the external E-code while the error machine runs.              */
 			if(er_alt_run && !er_alt_lit) {
 				Led_Temp(in->accepted_valid ? in->accepted_c100
 				                            : ext->accepted_c100);
-				return;
 			}
-			Led_TempErr();
+			else if(err_code != 0xFF) {
+				Led_ErrorCode(err_code);
+			}
+			else {
+				Led_TempErr();
+			}
 			return;
 		}
+
+		/* Both probes failed: no valid temperature, only "Er" on screen.    */
+		Led_TempErr();
+		return;
 	}
-	if(ok) Led_Temp(sample->accepted_c100);
-	else   Led_TempErr();
+
+	if(err_code != 0xFF) {
+		if(err_code == 0 && er_alt_run && !er_alt_lit && sample->accepted_valid) {
+			Led_Temp(sample->accepted_c100);
+		}
+		else {
+			Led_ErrorCode(err_code);
+		}
+	}
+	else if(sample->accepted_valid) {
+		Led_Temp(sample->accepted_c100);
+	}
+	else {
+		Led_TempErr();
+	}
 }
 
 /* 100 ms poll driving the AL "Er"/temperature alternation. Redraws only at    */

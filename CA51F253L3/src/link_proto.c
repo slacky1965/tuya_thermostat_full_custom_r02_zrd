@@ -25,6 +25,7 @@
 #include "include/buttons.h"
 #include "include/led.h"
 #include "include/ota.h"
+#include "include/fault.h"
 #include "include/modes.h"                   /* Sched_DaySort + sched_send_mask */
 //#include <string.h>
 /*******************************************************************************/
@@ -405,6 +406,7 @@ static void h_info(link_ctx_t xdata *cx) {
 		/* Request (ACK=1, DLC=0): reply with our identity, peer is alive     */
 		link_session_begin();
 		link_peer_alive = 1;
+		Fault_RequestReport();
 		link_tx[LNK_INFO_VER_PROTO] = LNK_PROTO_VER;
 		link_tx[LNK_INFO_VER_APP]   = (uint8_t)(APP_VERSION >> 8);
 		link_tx[LNK_INFO_VER_APP+1] = (uint8_t)APP_VERSION;
@@ -584,6 +586,11 @@ static void h_alive(link_ctx_t xdata *cx) {
 	(void)cx;
 }
 
+/* Handler: LNK_CMD_FAULT (0x29) - the peer acknowledges the reported mask.   */
+static void h_fault(link_ctx_t xdata *cx) {
+	(void)cx;
+}
+
 /***********************************************************************************************************************/
 /* Wireless climate sensor (WS) telemetry: LNK_CMD_TEMP_NET (0x04, i16 x100) and                                       */
 /* LNK_CMD_HUMID_NET (0x06, u16 x100). The ZT3L has already validated the ZCL report bounds; we only store the last    */
@@ -644,6 +651,7 @@ static const lnk_cmd_t code lnk_table[] =
 	{ LNK_CMD_TEMP_NET, 2, LNK_T_I16, LNK_ROLE_REPORT | LNK_ROLE_CMD, h_ws },
 	{ LNK_CMD_HUMID_NET, 2, LNK_T_U16, LNK_ROLE_REPORT | LNK_ROLE_CMD, h_ws },
 	{ LNK_CMD_ALIVE, 0, 0, LNK_ROLE_REQ, h_alive },
+	{ LNK_CMD_FAULT, 2, LNK_T_U16, LNK_ROLE_REPORT, h_fault },
 };
 
 #define LNK_SCHED_TABLE_INDEX 15
@@ -795,6 +803,13 @@ void Link_OnFrame(const uart_frame_t xdata *f) {
 					/* then falls back to the slow 30 s cycle. Treating BUSY     */
 					/* like a rejection (unconditional free) would silently      */
 					/* drop the value.                                           */
+					lnk_txq[i].tries = LNK_TXQ_TRIES;
+					break;
+				}
+				if(cmd == LNK_CMD_FAULT && fstat != LNK_ST_OK) {
+					/* The mask is state, not a one-shot value: a rejected     */
+					/* answer must not free the slot silently. Exhaust the     */
+					/* fast retries; Link_Poll falls back to the slow cycle.   */
 					lnk_txq[i].tries = LNK_TXQ_TRIES;
 					break;
 				}
@@ -1047,6 +1062,23 @@ uint8_t Link_SendI16(uint8_t cmd, int16_t v) {
 	accepted = lnk_txq_post(cmd, UART_F_ACK | UART_F_CMD, LNK_T_I16, 2, link_tx, 0);
 	if(!accepted) link_settings_retry = 0;
 	return accepted;
+}
+
+/*********************************************************************************/
+/* Send one 16-bit value reliably (ACK|CMD, retried until confirmed).            */
+/*********************************************************************************/
+uint8_t Link_SendU16(uint8_t cmd, uint16_t v) {
+	uint8_t accepted;
+
+	link_tx[0] = (uint8_t)(v >> 8);
+	link_tx[1] = (uint8_t)v;
+	accepted = lnk_txq_post(cmd, UART_F_ACK | UART_F_CMD, LNK_T_U16, 2, link_tx, 0);
+	return accepted;
+}
+
+/* Fault mask is state: keep retrying until the peer confirms it.             */
+uint8_t Link_SendFault(uint16_t mask) {
+	return Link_SendU16(LNK_CMD_FAULT, mask);
 }
 
 uint8_t Link_SendU8(uint8_t cmd, uint8_t type, uint8_t v) {
