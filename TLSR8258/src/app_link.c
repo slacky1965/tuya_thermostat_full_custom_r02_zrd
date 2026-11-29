@@ -1,6 +1,7 @@
 #include "app_main.h"
 #include "app_link.h"
 #include "app_ota.h"
+#include "app_fault.h"
 
 /*********************************************************************************/
 /* CA51F2 <-> ZT3L link protocol (serial.md). ZT3L is the boot-handshake         */
@@ -89,11 +90,12 @@ static uint8_t  link_info_tries;
 static uint8_t  link_info_seq;                         /* SEQ of the Info Req   */
 static uint32_t link_info_deadline;
 static uint8_t  link_handshake_done;
-static uint8_t  link_net_reported;                     /* last pushed status    */
-static uint8_t  link_state_req_done;                   /* config requested      */
-static uint16_t link_ca51f2_ver;                       /* CA51F2 APP_VERSION    */
-static uint8_t  link_ca51f2_alive;                     /* Info RSP received     */
-static uint8_t  link_ota_rsp_status = 0xFF;            /* OTA_START RSP status  */
+static uint8_t  link_net_reported;                         /* last pushed status    */
+static uint8_t  link_state_req_done;                       /* config requested      */
+static uint16_t link_ca51f2_ver;                           /* CA51F2 APP_VERSION    */
+static uint8_t  link_ca51f2_alive;                         /* Info RSP received     */
+static char     link_ca51f2_model[LNK_INFO_MODEL_MAX + 1]; /* its model name        */
+static uint8_t  link_ota_rsp_status = 0xFF;                /* OTA_START RSP status  */
 static uint8_t  link_ota_rsp_seq;
 static uint32_t link_alive_deadline;                   /* next watchdog tick    */
 static uint8_t  link_alive_strike;                     /* silent windows        */
@@ -329,6 +331,7 @@ static void link_handshake_restart(uint32_t delay_ticks) {
 	link_state_req_done = 0;
 	link_ca51f2_alive   = 0;
 	link_ca51f2_ver     = 0;
+	link_ca51f2_model[0] = 0;   /* do not keep a stale name across handshakes   */
 	for (i = 0; i < LINK_TXQ_N; i++) link_txq[i].state = LINK_TXQ_FREE;
 }
 
@@ -531,6 +534,11 @@ uint16_t App_Link_Ca51f2Ver(void) {
 	return link_ca51f2_ver;
 }
 
+/* CA51F2 model name from its Info payload ("" until the first Info RSP).      */
+const char *App_Link_Ca51f2Model(void) {
+	return link_ca51f2_model;
+}
+
 /* 1 once the CA51F2 has answered our Info request.                            */
 uint8_t App_Link_Ca51f2Alive(void) {
 	return link_ca51f2_alive;
@@ -658,6 +666,11 @@ static uint8_t app_link_apply(const uart_frame_t *f) {
 				row[i].temperature = (int16_t)(((uint16_t)f->payload[i * 4 + 2] << 8) | f->payload[i * 4 + 3]);
 			}
 		}
+		break;
+	case LNK_CMD_FAULT:
+		if (f->len == 2)
+			App_Link_FaultSet((uint16_t)(((uint16_t)f->payload[0] << 8) |
+			                             (uint16_t)f->payload[1]));
 		break;
 	case LNK_CMD_DEBUG_LOG: {
 			/* Fire-and-forget debug line from the CA51F2 (Report, no reply):    */
@@ -806,6 +819,9 @@ static uint8_t app_link_validate(const uart_frame_t *f) {
         return app_link_shape(f, UART_F_ACK | UART_F_CMD, 0, 0);
     case LNK_CMD_OTA_START:
         return app_link_shape(f, UART_F_ACK | UART_F_CMD, 6, LNK_T_RAW);
+    case LNK_CMD_FAULT:
+        if(f->flags == 0) return app_link_shape(f, 0, 2, LNK_T_U16);
+        return app_link_shape(f, UART_F_ACK | UART_F_CMD, 2, LNK_T_U16);
     default:
         return LNK_ST_OK;
     }
@@ -820,6 +836,7 @@ static uint8_t app_link_handshake_ok(const uart_frame_t *f) {
     case LNK_CMD_NET_STATUS:
     case LNK_CMD_CA51F2_BOOT:
     case LNK_CMD_OTA_START:
+    case LNK_CMD_FAULT:
         return 1;
     case LNK_CMD_TIME:
     case LNK_CMD_SCHED_MON:
@@ -881,17 +898,20 @@ void App_Link_OnFrame(const uart_frame_t *f) {
 			link_state_req_done = 0;
 			link_ca51f2_ver = ((uint16_t)f->payload[LNK_INFO_VER_APP] << 8) |
 			                   (uint16_t)f->payload[LNK_INFO_VER_APP + 1];
-			if (!link_ca51f2_alive) {
-				char model[LNK_INFO_MODEL_MAX + 1];
+			{
+				/* Keep the model name for Basic.modelId (the ZCL layer copies */
+				/* it once the peer is up); always refresh on a new Info RSP.  */
 				uint8_t n = (f->len > LNK_INFO_MODEL) ?
 				            (uint8_t)(f->len - LNK_INFO_MODEL) : 0;
 				if (n > LNK_INFO_MODEL_MAX) n = LNK_INFO_MODEL_MAX;
 				for (i = 0; i < n; i++)
-					model[i] = (char)f->payload[LNK_INFO_MODEL + i];
-				model[n] = 0;
+					link_ca51f2_model[i] = (char)f->payload[LNK_INFO_MODEL + i];
+				link_ca51f2_model[n] = 0;
+			}
+			if (!link_ca51f2_alive) {
 				APP_DEBUG(DEBUG_ZB_CB_EN,
 				          "CA51F2: ver 0x%x model %s\r\n",
-				          link_ca51f2_ver, model);
+				          link_ca51f2_ver, link_ca51f2_model);
 			}
 			link_ca51f2_alive = 1;
 		}

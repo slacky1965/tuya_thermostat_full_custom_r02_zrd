@@ -1126,6 +1126,30 @@ status_t app_fancontrolCb(zclIncomingAddrInfo_t *pAddrInfo, uint8_t cmdId, void 
 
 #endif /* ZCL_FANCONTROL */
 
+#ifdef ZCL_ALARMS
+/*********************************************************************
+ * @fn      app_alarmCb
+ *
+ * @brief   Handler for ZCL Alarms commands. The CA51 owns the active
+ *          fault state, so ResetAlarm/ResetAllAlarms are only
+ *          acknowledged: an alarm clears when the measured condition
+ *          recovers, not on a coordinator request.
+ *
+ * @param   pAddrInfo  - incoming address info
+ * @param   cmdId      - ZCL command id
+ * @param   cmdPayload - command payload
+ *
+ * @return  status_t
+ */
+status_t app_alarmCb(zclIncomingAddrInfo_t *pAddrInfo, uint8_t cmdId, void *cmdPayload) {
+    (void)pAddrInfo;
+    (void)cmdId;
+    (void)cmdPayload;
+
+    return ZCL_STA_SUCCESS;
+}
+#endif /* ZCL_ALARMS */
+
 /*********************************************************************
  * @fn      app_timeCb
  *

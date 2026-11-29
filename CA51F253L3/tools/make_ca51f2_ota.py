@@ -32,9 +32,9 @@ binascii.crc32(data) ^ 0xFFFFFFFF.
 Two outputs, chosen automatically:
   * output name ends with ".zigbee" (or --zcl) - the image wrapped in the Zigbee
     ZCL OTA header/chunk header, ready to be served over the air. The ZCL fields
-    are the fixed project IDs below (manufacturer 0x6565, image type 0x03b2,
+    default to the project IDs below (manufacturer 0x6565, image type 0x03b2,
     file version 0x65653001) so the CA51F2 image never collides with the TLSR
-    self-OTA image.
+    self-OTA image; -m/-i override manufacturer/image type.
   * anything else - the bare image (header + bin + trailer crc), used for
     --verify and as the payload the TLSR side stores at 0x77000.
   * output omitted -> a default ".zigbee" name is built from the IDs and the
@@ -43,9 +43,10 @@ Two outputs, chosen automatically:
 
 Usage:
     python make_ca51f2_ota.py <input.bin> [output] [--version 0x...] [--zcl]
+                              [-m 0x....] [-i 0x....]
     python make_ca51f2_ota.py --verify <image.bin>
 
-The header version is APP_VERSION from CA51F253L3/include/config.h unless
+The header version is APP_VERSION from CA51F253L2/include/config.h unless
 --version overrides it. This keeps the image version identical to the value the
 CA51F2 reports in its Info payload, which is what the TLSR version gate
 compares against (equal -> the update is skipped, so packing the same build
@@ -63,9 +64,9 @@ TL_MAGIC = b"\x5d\x02"
 TL_FLAG = 0x4B
 HDR_SIZE = 32
 
-# Project-fixed Zigbee identifiers (same manufacturer/image type as the TLSR app
-# so they are served by the same OTA server; version is set to the max so this
-# image is always considered newer).
+# Default Zigbee identifiers (same manufacturer/image type as the TLSR app so
+# they are served by the same OTA server; version is set to the max so this
+# image is always considered newer). Overridable per run via -m / -i.
 ZCL_MANUFACTURER = 0x6565
 ZCL_IMAGE_TYPE = 0x03B2
 ZCL_VERSION_DEF = 0x65653001
@@ -75,7 +76,7 @@ ZCL_STACK_VER = 2
 
 # Firmware version source: the CA51F2 config.h (APP_VERSION is what the CA51F2
 # reports in its Info payload, so the image version must match it to be applied).
-# This script lives in CA51F253L3/tools/, so config.h is one level up and the
+# This script lives in CA51F253L2/tools/, so config.h is one level up and the
 # shared include_common/ header (repo root) is two levels up.
 CONFIG_H = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                          "..", "include", "config.h")
@@ -99,7 +100,7 @@ def read_program_max(path=LINK_PROTO_H):
 
 
 def read_app_version(path=CONFIG_H):
-    """Return APP_VERSION (int) from CA51F253L3/include/config.h."""
+    """Return APP_VERSION (int) from CA51F253L2/include/config.h."""
     rx = re.compile(r"^\s*#define\s+APP_VERSION\s+(0x[0-9A-Fa-f]+|\d+)")
     with open(path) as f:
         for line in f:
@@ -134,7 +135,7 @@ def build_image(bin_data, version):
     return body + trailer, header
 
 
-def build_zcl(image):
+def build_zcl(image, mfg, image_type):
     """Wrap the bare image in the ZCL OTA header + chunk header."""
     total = len(image) + ZCL_HDR_SIZE + ZCL_CHUNK_SIZE
     zcl = struct.pack(
@@ -143,8 +144,8 @@ def build_zcl(image):
         0x0100,              # header version
         ZCL_HDR_SIZE,        # header length
         0,                   # ota_ext_hdr_value
-        ZCL_MANUFACTURER,
-        ZCL_IMAGE_TYPE,
+        mfg,
+        image_type,
         ZCL_VERSION_DEF,     # file version (max)
         ZCL_STACK_VER,
         b"\x00" * 32,        # header string
@@ -154,16 +155,16 @@ def build_zcl(image):
     return zcl + image
 
 
-def default_name(inp):
+def default_name(inp, mfg, image_type):
     """<input dir>/<mfg:04x>-<type:04x>-<ver:08x>-<inputstem>.zigbee'."""
     import os
     stem = os.path.splitext(os.path.basename(inp))[0]
     name = "{:04x}-{:04x}-{:08x}-{}.zigbee".format(
-        ZCL_MANUFACTURER, ZCL_IMAGE_TYPE, ZCL_VERSION_DEF, stem)
+        mfg, image_type, ZCL_VERSION_DEF, stem)
     return os.path.join(os.path.dirname(inp), name)
 
 
-def cmd_pack(inp, outp, version, zcl):
+def cmd_pack(inp, outp, version, zcl, mfg, image_type):
     with open(inp, "rb") as f:
         data = f.read()
     program_max = read_program_max()
@@ -172,7 +173,7 @@ def cmd_pack(inp, outp, version, zcl):
               % (len(data), program_max, program_max), file=sys.stderr)
         return 1
     image, header = build_image(data, version)
-    out = build_zcl(image) if zcl else image
+    out = build_zcl(image, mfg, image_type) if zcl else image
     with open(outp, "wb") as f:
         f.write(out)
     print("input    : %s (%d bytes)" % (inp, len(data)))
@@ -186,7 +187,7 @@ def cmd_pack(inp, outp, version, zcl):
     print("header   : %s" % " ".join("%02X" % b for b in header))
     if zcl:
         print("zcl      : manuf=0x%04X image_type=0x%04X version=0x%08X"
-              % (ZCL_MANUFACTURER, ZCL_IMAGE_TYPE, ZCL_VERSION_DEF))
+              % (mfg, image_type, ZCL_VERSION_DEF))
     return 0
 
 
@@ -264,7 +265,15 @@ def main():
                          "Omitted -> <mfg>-<type>-<ver>-<stem>.zigbee")
     ap.add_argument("--version", type=parse_int, default=None,
                     help="firmware version u16 (default: APP_VERSION from "
-                         "CA51F253L3/include/config.h)")
+                         "CA51F253L2/include/config.h)")
+    ap.add_argument("-m", "--manufacturer", type=parse_int,
+                    default=ZCL_MANUFACTURER,
+                    help="ZCL manufacturer code u16 (default: 0x%04X)"
+                         % ZCL_MANUFACTURER)
+    ap.add_argument("-i", "--image-type", type=parse_int,
+                    default=ZCL_IMAGE_TYPE,
+                    help="ZCL image type u16 (default: 0x%04X)"
+                         % ZCL_IMAGE_TYPE)
     ap.add_argument("--zcl", action="store_true",
                     help="force the Zigbee ZCL OTA wrapping")
     ap.add_argument("--no-zcl", action="store_true",
@@ -280,9 +289,11 @@ def main():
         version = read_app_version()
         print("version : 0x%04X (APP_VERSION from config.h)" % (version & 0xFFFF))
 
-    output = args.output or default_name(args.input)
+    output = args.output or default_name(args.input, args.manufacturer,
+                                         args.image_type)
     zcl = args.zcl or (not args.no_zcl and output.lower().endswith(".zigbee"))
-    return cmd_pack(args.input, output, version, zcl)
+    return cmd_pack(args.input, output, version, zcl, args.manufacturer,
+                    args.image_type)
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@
 #include "include/led.h"
 #include "include/chars.h"
 #include "include/sensor_ntc.h"
+#include "include/fault.h"
 #include "include/temp_pipeline.h"
 #include "include/relay.h"
 #include "include/rtc.h"
@@ -318,19 +319,60 @@ static void Sched_Set_Leave(void) {
 /* pipeline (per-sensor calibration applied). main() runs it BEFORE the first paint, so the restored ON screen never  */
 /* shows "Er" while the pipeline is still empty (the first 1 s tick would arrive a second later); the tick calls it   */
 /* every second, keeping a single place where the probes are read.                                                    */
+/* While a probe recovers, its input capacitor may sweep through the valid                                            */
+/* range; hold the last error and keep the pipeline frozen for this many                                              */
+/* seconds of stable OK readings.                                                                                     */
+static uint8_t xdata temp_settle[TEMP_PIPELINE_N];
+
+static void Temp_UpdateFaultPipeline(uint8_t sensor, int16_t c100,
+                                     temp_status_t st, uint8_t valid,
+                                     int8_t calibration_x10) {
+	uint8_t settle = temp_settle[sensor];
+
+	/* The sentinel must be classified BEFORE the calibration is added: the */
+	/* calibrated value would overflow int16 and look like a real extreme.  */
+	if(st == TEMP_ST_OK && c100 == TEMP_ERR) {
+		st = TEMP_ST_TIMEOUT;
+	}
+
+	if(st != TEMP_ST_OK || !valid) {
+		temp_settle[sensor] = TEMP_SETTLE_SECS;
+		Fault_UpdateSensor(sensor, st,
+		                   (int16_t)(c100 + (int16_t)calibration_x10 * 10));
+		Temp_Pipeline_Update(sensor, c100, 0, calibration_x10);
+		return;
+	}
+
+	if(settle) {
+		settle--;
+		temp_settle[sensor] = settle;
+		if(settle) {
+			return;
+		}
+	}
+
+	Fault_UpdateSensor(sensor, st,
+	                   (int16_t)(c100 + (int16_t)calibration_x10 * 10));
+	Temp_Pipeline_Update(sensor, c100, valid, calibration_x10);
+}
+
 static void Temp_MeasureProbes(void) {
+	temp_status_t st;
 	uint8_t v;
 	XDATA_TMP(int16_t, c100);
 
-	v = Temp_ReadC100Checked(TEMP_EXTERNAL, &c100);
-	Temp_Pipeline_Update(TEMP_EXTERNAL, c100, v,
-	                     settings.outTemperatureCalibration);
-	v = Temp_ReadC100Checked(TEMP_INTERNAL, &c100);
-	Temp_Pipeline_Update(TEMP_INTERNAL, c100, v,
-	                     settings.localTemperatureCalibration);
+	st = Temp_ReadC100Status(TEMP_EXTERNAL, &c100);
+	v = (uint8_t)(st == TEMP_ST_OK && c100 != TEMP_ERR);
+	Temp_UpdateFaultPipeline(TEMP_EXTERNAL, c100, st, v,
+	                         settings.outTemperatureCalibration);
+
+	st = Temp_ReadC100Status(TEMP_INTERNAL, &c100);
+	v = (uint8_t)(st == TEMP_ST_OK && c100 != TEMP_ERR);
+	Temp_UpdateFaultPipeline(TEMP_INTERNAL, c100, st, v,
+	                         settings.localTemperatureCalibration);
 }
 
-/**********************************************************************************************************************/
+/****************************************************************************/
 void main(void) {
 	XDATA_TMP(btn_id_t, b);
 
@@ -352,6 +394,7 @@ void main(void) {
 	Uart1_Initial();                    /* interrupt-driven RX ring              */
 	Uart1_Protocol_Init(Link_OnFrame);  /* register the frame callback           */
 	Link_Init();                        /* clear link state (xdata not reset)    */
+	Fault_Init();                       /* empty mask, request one report        */
 	EA = 1;                             /* enable the interrupt system           */
 
 	/* Ready BEFORE the test: from the first slice Link_OnFrame may run, so a   */
@@ -961,6 +1004,20 @@ if(!Ota_IsPending()) Temp_ErPoll();
 			/* the primary for OU/AL, internal is the fallback and the source for */
 			/* IN): shared helper, per-sensor calibration applied inside.         */
 			Temp_MeasureProbes();
+
+			/* Fault mask is state: send on change, plus one resync after   */
+			/* the peer restarts/reconnects. No periodic repeat.            */
+			if(Link_PeerAlive() && !Ota_IsPending()) {
+				if(Fault_Changed() || Fault_ReportNeeded()) {
+					if(Link_SendFault(Fault_Mask())) {
+						Fault_ClearChanged();
+						Fault_ReportDone();
+					}
+				}
+			}
+			else {
+				Fault_RequestReport();
+			}
 
 			in_sample = Temp_Pipeline_Get(TEMP_INTERNAL);
 			ext_sample = Temp_Pipeline_Get(TEMP_EXTERNAL);

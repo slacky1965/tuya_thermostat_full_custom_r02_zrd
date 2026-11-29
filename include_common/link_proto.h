@@ -35,7 +35,7 @@
 
 /*** Entity IDs (Cmd ID field, serial.md map) ********************************/
 #define LNK_CMD_TIME             0x00   /* RAW(8): utc(4 BE) + local(4 BE)       */
-#define LNK_CMD_INFO             0x01   /* RAW(5..21): identity/versions         */
+#define LNK_CMD_INFO             0x01   /* RAW(5..28): identity/versions         */
 #define LNK_CMD_TEMP_LOCAL       0x02   /* i16 x100 internal (local) temperature */
 #define LNK_CMD_TEMP_OUTDOOR     0x03   /* i16 x100 outdoor temperature          */
 #define LNK_CMD_TEMP_NET         0x04   /* i16 x100 wireless sensor temperature  */
@@ -79,6 +79,7 @@
                                         /*   the peer to run a fresh Info         */
 #define LNK_CMD_FACTORY_RESET    0x27   /* action: restore defaults               */
 #define LNK_CMD_STATE_ALL        0x28   /* action: report the whole state         */
+#define LNK_CMD_FAULT            0x29   /* Report, U16: fault mask (big-endian)   */
 #define LNK_CMD_OTA_START        0xC0   /* RAW(6): bin_size u32 BE + ver u16 BE   */
 #define LNK_CMD_DEBUG_LOG        0xE0   /* Report, RAW(1..64): CA51F2 debug log   */
                                         /*   line, fire-and-forget (no reply)     */
@@ -174,11 +175,11 @@
 #define LNK_SCHED_DAY_MAX_MIN    1439                            /* max minutes since midnight         */
 
 /*** Info payload layout (LNK_CMD_INFO, RAW) ***********************************/
-#define LNK_INFO_VER_PROTO       0                                     /* protocol scheme version u8         */
-#define LNK_INFO_VER_APP         1                                     /* firmware version, u16 big-endian   */
-#define LNK_INFO_CHIPID          3                                     /* hardware chip ID, u16 big-endian   */
-#define LNK_INFO_MODEL           5                                     /* model string, no terminator        */
-#define LNK_INFO_MODEL_MAX       16                                    /* max model string bytes             */
-#define LNK_INFO_MAX_LEN        (LNK_INFO_MODEL + LNK_INFO_MODEL_MAX)  /* 21                                 */
-/*************************************************************************************************************/
+#define LNK_INFO_VER_PROTO       0                                     /* protocol scheme version u8           */
+#define LNK_INFO_VER_APP         1                                     /* firmware version, u16 big-endian     */
+#define LNK_INFO_CHIPID          3                                     /* hardware chip ID, u16 big-endian     */
+#define LNK_INFO_MODEL           5                                     /* model string, no terminator          */
+#define LNK_INFO_MODEL_MAX       23                                    /* max model string bytes (ZCL modelId) */
+#define LNK_INFO_MAX_LEN        (LNK_INFO_MODEL + LNK_INFO_MODEL_MAX)  /* 28                                   */
+/***************************************************************************************************************/
 #endif

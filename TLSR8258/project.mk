@@ -18,6 +18,8 @@ $(OUT_PATH)/$(SRC_PATH)/app_time.o \
 $(OUT_PATH)/$(SRC_PATH)/app_uart.o \
 $(OUT_PATH)/$(SRC_PATH)/app_link.o \
 $(OUT_PATH)/$(SRC_PATH)/app_ota.o \
+$(OUT_PATH)/$(SRC_PATH)/app_fault.o \
+$(OUT_PATH)/$(SRC_PATH)/zcl/zcl_alarm.o \
 $(OUT_PATH)/$(SRC_PATH)/app_thermostat.o \
 $(OUT_PATH)/$(SRC_PATH)/app_main.o \
 $(OUT_PATH)/$(SRC_PATH)/zb_appCb.o \

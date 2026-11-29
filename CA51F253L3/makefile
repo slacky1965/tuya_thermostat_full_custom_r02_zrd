@@ -65,6 +65,7 @@ APP_VER_STR := $(shell printf 'v%X.%02X' $$(( ($(APP_VER_HEX)) >> 8 )) $$(( ($(A
 
 # output project/device name (build/<PROJ>.<ihx|hex|bin>), versioned
 PROJ := osrctherm_r02_$(APP_VER_STR)_CA51F253L3
+LAST_VER := osrctherm_r02_last_version_CA51F253L3
 
 # Flashing (Cachip ISP script in the project tools dir).
 #   make flash-cachip              -> uploads to PORT (below)
@@ -73,7 +74,14 @@ PYTHON     ?= py
 PORT       ?= COM4
 CACHIP_ISP := ./tools/cachip-isp-serial_new.py
 MAKE_OTA   := ./tools/make_ca51f2_ota.py
-ORIG_FW	   := ../bin/orig/firmware_CA51F2_orig.bin
+ORIG_FW	   := firmware_CA51F2_orig.bin
+# OTA ZCL identifiers (defaults live in the tool: mfg 0x6565, type 0x03B2).
+# Pass OTA_MFG=0x.... OTA_IMG_TYPE=0x.... to override for one build:
+#   make ota-cachip OTA_IMG_TYPE=0x03B3
+OTA_MFG      ?= 0x6565
+OTA_IMG_TYPE ?= 0x03B2
+OTA_FLAGS    := $(if $(OTA_MFG),-m $(OTA_MFG)) $(if $(OTA_IMG_TYPE),-i $(OTA_IMG_TYPE))
+
 
 BUILD := build
 SRCS  := $(wildcard src/*.c)
@@ -182,7 +190,8 @@ $(OUT).bin: $(OUT).elf
 	$(OBJCOPY) -O binary $< $@
 	@echo "bin size: `wc -c < $@` bytes"
 	-$(CP) $@ $(COMMON_BIN)/
-	$(PYTHON) $(MAKE_OTA) $@
+	-$(CP) $@ $(COMMON_BIN)/$(LAST_VER).bin
+	$(PYTHON) $(MAKE_OTA) $@ $(OTA_FLAGS)
 	-$(CP) $(BUILD)/*.zigbee $(COMMON_BIN)/
 
 .PHONY: clean
@@ -196,10 +205,10 @@ flash-cachip: $(OUT).bin
 	$(PYTHON) $(CACHIP_ISP) $(PORT) upload $(COMMON_BIN)/$(PROJ).bin
 
 flash-orig-write-cachip:
-	$(PYTHON) $(CACHIP_ISP) $(PORT) upload $(ORIG_FW)
+	$(PYTHON) $(CACHIP_ISP) $(PORT) upload ../bin/orig/$(ORIG_FW)
 
 flash-orig-read-cachip:
-	$(PYTHON) $(CACHIP_ISP) $(PORT) download ca51f223l3_TZE204_edl8pz1k.bin
+	$(PYTHON) $(CACHIP_ISP) $(PORT) download $(ORIG_FW)
 	
 flash-erase-cachip:
 	$(PYTHON) $(CACHIP_ISP) $(PORT) erase

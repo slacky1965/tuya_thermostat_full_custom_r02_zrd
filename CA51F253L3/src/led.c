@@ -421,6 +421,17 @@ void Led_TempErr(void) {
 	Led_Flush();
 }
 /********************************************************************************/
+/* Draw "E<code>" in the big temperature digits and drop the unit and the .5    */
+/* dot (an error code is not a temperature).                                    */
+void Led_ErrorCode(uint8_t err_code) {
+	Led_Char(TEMP_DIG_T, CH_E);
+	Led_Digit(TEMP_DIG_U, (uint8_t)(err_code % 10));
+	Led_SymSet(SYM_DEGC, 0);
+	led_buf[0] &= (uint8_t)~0x60;        /* no hundreds '1'                     */
+	Led_HalfDot(0);
+	Led_Flush();
+}
+/********************************************************************************/
 /* Blank the temperature digits (words 2/3 segments only, keeps '.5'/degree C). */
 void Led_Temp_Blank(void) {
 	led_buf[2] &= 0x80;

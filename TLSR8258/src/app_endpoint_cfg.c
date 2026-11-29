@@ -2,6 +2,7 @@
 #include "zcl_include.h"
 
 #include "app_main.h"
+#include "app_fault.h"
 
 #ifndef ZCL_BASIC_MFG_NAME
 #define ZCL_BASIC_MFG_NAME          {6,'T','E','L','I','N','K'}
@@ -57,6 +58,9 @@ const uint16_t app_ep1_inClusterList[] = {
 #endif
 #ifdef ZCL_FANCONTROL
     ZCL_CLUSTER_HAVC_FAN_CONTROL,
+#endif
+#ifdef ZCL_ALARMS
+    ZCL_CLUSTER_GEN_ALARMS,
 #endif
 //    ZCL_CLUSTER_MS_RELATIVE_HUMIDITY,
 };
@@ -153,6 +157,34 @@ const zclAttrInfo_t basic_attrTbl[] =
 };
 
 #define ZCL_BASIC_ATTR_NUM       sizeof(basic_attrTbl) / sizeof(zclAttrInfo_t)
+
+/**
+ *  @brief Replace Basic.modelId with the CA51F2 model name from the link
+ *         handshake. The value is a ZCL character string: the first byte
+ *         holds the length. The compile-time constant stays in place until
+ *         the peer answers the Info request.
+ *
+ *  @param model - NUL-terminated ASCII model name
+ *  @return 1 when the attribute changed, 0 when it already matches
+ */
+uint8_t App_Ep_SetModelId(const char *model) {
+    uint8_t n = 0;
+    uint8_t i;
+
+    while (model[n] && n < (ZCL_BASIC_MAX_LENGTH - 1)) n++;
+    if (!n) return 0;
+
+    if (g_zcl_basicAttrs.modelId[0] == n) {
+        for (i = 0; i < n; i++) {
+            if (g_zcl_basicAttrs.modelId[i + 1] != (uint8_t)model[i]) break;
+        }
+        if (i == n) return 0;           /* already applied */
+    }
+
+    g_zcl_basicAttrs.modelId[0] = n;
+    for (i = 0; i < n; i++) g_zcl_basicAttrs.modelId[i + 1] = (uint8_t)model[i];
+    return 1;
+}
 
 
 /* Identify */
@@ -384,6 +416,17 @@ const zclAttrInfo_t fancontrol_attrTbl[] = {
 /**
  *  @brief Definition for simple switch ZCL specific cluster
  */
+#ifdef ZCL_ALARMS
+const zclAttrInfo_t alarm_attrTbl[] = {
+        { ZCL_ATTRID_ALARM_COUNT,               ZCL_UINT16, R,  (uint8_t*)&zcl_attr_alarmCount               },
+
+        { ZCL_ATTRID_GLOBAL_CLUSTER_REVISION,   ZCL_UINT16, R,  (uint8_t*)&zcl_attr_global_clusterRevision   },
+};
+
+#define ZCL_ALARM_ATTR_NUM   sizeof(alarm_attrTbl) / sizeof(zclAttrInfo_t)
+
+#endif
+
 const zcl_specClusterInfo_t g_appEp1ClusterList[] = {
     {ZCL_CLUSTER_GEN_BASIC,     MANUFACTURER_CODE_NONE, ZCL_BASIC_ATTR_NUM,     basic_attrTbl,      zcl_basic_register,     app_basicCb},
     {ZCL_CLUSTER_GEN_IDENTIFY,  MANUFACTURER_CODE_NONE, ZCL_IDENTIFY_ATTR_NUM,  identify_attrTbl,   zcl_identify_register,  app_identifyCb},
@@ -403,6 +446,9 @@ const zcl_specClusterInfo_t g_appEp1ClusterList[] = {
 #endif
 #ifdef ZCL_FANCONTROL
     {ZCL_CLUSTER_HAVC_FAN_CONTROL, MANUFACTURER_CODE_NONE, ZCL_FANCONTROL_ATTR_NUM, fancontrol_attrTbl, zcl_fancontrol_register, app_fancontrolCb},
+#endif
+#ifdef ZCL_ALARMS
+    {ZCL_CLUSTER_GEN_ALARMS, MANUFACTURER_CODE_NONE, ZCL_ALARM_ATTR_NUM, alarm_attrTbl, zcl_alarm_register, app_alarmCb},
 #endif
     {ZCL_CLUSTER_MS_TEMPERATURE_MEASUREMENT, MANUFACTURER_CODE_NONE, ZCL_TEMPERATURE_ATTR_NUM,       temperature_attrTbl,       NULL,   NULL    },
     {ZCL_CLUSTER_MS_RELATIVE_HUMIDITY,       MANUFACTURER_CODE_NONE, ZCL_HUMIDITY_ATTR_NUM,          humidity_attrTbl,          NULL,   NULL    },
